@@ -1,39 +1,52 @@
-// Boost X entry for boost-x-daily-20261219-2000 (20 Dec edition).
-// Hands in the list of X posts that answer make.fun's pool posts,
-// after validating count, shape, uniqueness and single account.
+// Validator for the Boost X entry handed in on 20 December.
+// It loads the neighbouring POSTS.json, checks the four post
+// addresses, then copies the manifest into the output folder.
 import { copyFileSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-const outputDir = process.env.MAKEFUN_OUTPUT_DIR ?? "/output";
-const raw = readFileSync(new URL("./POSTS.json", import.meta.url), "utf8");
-const parsed = JSON.parse(raw) as { posts?: unknown };
-const posts = parsed.posts;
+const manifestUrl = new URL("./POSTS.json", import.meta.url);
+const manifestText = readFileSync(manifestUrl, "utf8");
+const manifest = JSON.parse(manifestText) as { posts?: unknown };
+const listed = manifest.posts;
 
-if (!Array.isArray(posts) || posts.length < 1 || posts.length > 4) {
-  throw new Error("POSTS.json must name between one and four posts");
+function reject(reason: string): never {
+  throw new Error(`boost-x entry invalid: ${reason}`);
 }
 
-const seen = new Set<string>();
-for (const url of posts) {
-  if (typeof url !== "string" || !/^https:\/\/x\.com\/[^/]+\/status\/\d+$/.test(url)) {
-    throw new Error(`not an X post address: ${String(url)}`);
+if (!Array.isArray(listed)) {
+  reject("POSTS.json must carry a posts array");
+}
+if (listed.length === 0 || listed.length > 4) {
+  reject(`want 1 to 4 posts, counted ${listed.length}`);
+}
+
+const addressShape =
+  /^https:\/\/x\.com\/([A-Za-z0-9_]{1,15})\/status\/(\d{10,25})$/;
+const accounts = new Set<string>();
+const statusNumbers = new Set<string>();
+
+for (const candidate of listed) {
+  if (typeof candidate !== "string") {
+    reject("post addresses must be strings");
   }
-  if (seen.has(url)) {
-    throw new Error(`duplicate post: ${url}`);
+  const parts = addressShape.exec(candidate);
+  if (parts === null) {
+    reject(`unrecognised post address ${candidate}`);
   }
-  seen.add(url);
+  accounts.add(parts[1].toLowerCase());
+  if (statusNumbers.has(parts[2])) {
+    reject(`post ${parts[2]} is listed twice`);
+  }
+  statusNumbers.add(parts[2]);
 }
 
-const handles = new Set(posts.map((url: string) => url.split("/")[3]));
-if (handles.size !== 1) {
-  throw new Error("every post must come from one X account");
+if (accounts.size !== 1) {
+  reject("posts span more than one X account");
 }
 
-const ids = posts.map((url: string) => url.split("/")[5]);
-if (new Set(ids).size !== ids.length) {
-  throw new Error("every post must be a different X post");
-}
-
-mkdirSync(outputDir, { recursive: true });
-copyFileSync(new URL("./POSTS.json", import.meta.url), join(outputDir, "POSTS.json"));
-console.log(`boost-x entry ready: ${posts.length} posts from @${[...handles][0]}`);
+const destination = process.env.MAKEFUN_OUTPUT_DIR ?? "/output";
+mkdirSync(destination, { recursive: true });
+copyFileSync(manifestUrl, join(destination, "POSTS.json"));
+const [account] = [...accounts];
+const summary = `boost-x entry ready: ${listed.length} posts from @${account}`;
+console.log(summary);
